@@ -6,17 +6,19 @@ on:
   pull_request:
     branches: [master]
 
-permissions: {}
+# 既定は最小の権限。contents の書き込みは gh-pages へ push する deploy の job だけに付ける
+permissions:
+  contents: read
 
 jobs:
-  build-and-deploy:
+  build:
+    name: Build
     runs-on: ubuntu-latest
-    # peaceiris/actions-gh-pages は同一リポジトリの gh-pages ブランチへ成果物を push する。
-    # この job でのみ必要なため、GITHUB_TOKEN の contents 書込み権限をここへ限定する。
+    # 試験と build はリポジトリと npm から行うだけで、書き込みの権限は要らない
     permissions:
-      contents: write
+      contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -26,7 +28,7 @@ jobs:
           version: 11.16.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
           cache: pnpm
@@ -49,8 +51,33 @@ jobs:
       - name: Pages build
         run: pnpm run deploy
 
+      # pull request でも成果物を作れることを確かめるため、upload は毎回行う（push は deploy の job が master でだけ行う）
+      - name: Upload the Pages build
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gh-pages-site
+          path: ./dist
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # peaceiris/actions-gh-pages は同一リポジトリの gh-pages ブランチへ成果物を push する。
+    # contents の書き込みはこの job だけに付ける。この job はリポジトリのコードを動かさない
+    # （checkout も run も無く、build の job が作った成果物を受け取って push するだけ）
+    permissions:
+      contents: write
+    steps:
+      - name: Download the Pages build
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: gh-pages-site
+          path: ./dist
+
       - name: Deploy to GitHub Pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: peaceiris/actions-gh-pages@373f7f263a76c20808c831209c920827a82a2847 # v3.9.3
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
